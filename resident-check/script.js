@@ -10,6 +10,7 @@
   const dongEl = document.getElementById('dong');
   const hoEl = document.getElementById('ho');
   const resultEl = document.getElementById('result');
+  const nextWrap = document.getElementById('next-wrap');
 
   const normalize = (s) => s.replace(/\s+/g, '');
   const isDigits = (s) => /^\d{1,4}$/.test(s);
@@ -39,6 +40,8 @@
     dongEl.value = '';
     hoEl.value = '';
 
+    nextWrap.hidden = true;
+
     if (!complex || !dong || !ho) {
       setVerified(false);
       show('단지명, 동, 호를 모두 입력해 주세요.', false);
@@ -59,5 +62,6 @@
 
     setVerified(true);
     show('확인되었습니다. 이용할 수 있습니다.', true);
+    nextWrap.hidden = false;
   });
 })();

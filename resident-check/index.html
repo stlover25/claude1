@@ -88,6 +88,16 @@
 
     #result.ok { color: #15803d; }
     #result.fail { color: #b91c1c; }
+
+    #next-wrap {
+      margin: 12px 0 0;
+      text-align: center;
+    }
+
+    #next {
+      color: #0891b2;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -112,6 +122,9 @@
     </form>
 
     <p id="result" role="status" aria-live="polite"></p>
+    <p id="next-wrap" hidden>
+      <a id="next" href="../tennis-booking/index.html">테니스장 예약하기 →</a>
+    </p>
   </main>
 
   <script src="script.js"></script>
