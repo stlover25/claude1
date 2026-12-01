@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>테트리스</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="game">
+    <div class="board-wrap">
+      <canvas id="board" aria-label="테트리스 게임 보드"></canvas>
+      <div id="overlay" class="overlay">
+        <h1 id="overlay-title">TETRIS</h1>
+        <p id="overlay-text"></p>
+        <button id="start-btn" type="button">시작</button>
+      </div>
+    </div>
+
+    <aside class="panel">
+      <h1 class="logo">TETRIS</h1>
+
+      <div class="stat next">
+        <span>NEXT</span>
+        <canvas id="next" aria-label="다음 블록"></canvas>
+      </div>
+      <div class="stat">
+        <span>SCORE</span>
+        <strong id="score">0</strong>
+      </div>
+      <div class="stat">
+        <span>BEST</span>
+        <strong id="best">0</strong>
+      </div>
+      <div class="stat">
+        <span>LEVEL</span>
+        <strong id="level">1</strong>
+      </div>
+      <div class="stat">
+        <span>LINES</span>
+        <strong id="lines">0</strong>
+      </div>
+
+      <section class="help">
+        <p><kbd>←</kbd> <kbd>→</kbd> 이동</p>
+        <p><kbd>↓</kbd> 소프트 드롭</p>
+        <p><kbd>↑</kbd> / <kbd>X</kbd> 시계 회전</p>
+        <p><kbd>Z</kbd> 반시계 회전</p>
+        <p><kbd>Space</kbd> 하드 드롭</p>
+        <p><kbd>P</kbd> 일시정지 · <kbd>Enter</kbd> 시작</p>
+      </section>
+    </aside>
+  </main>
+
+  <div class="touch">
+    <button type="button" data-action="left" aria-label="왼쪽">◀</button>
+    <button type="button" data-action="rotate" aria-label="회전">⟳</button>
+    <button type="button" data-action="right" aria-label="오른쪽">▶</button>
+    <button type="button" data-action="down" aria-label="아래">▼</button>
+    <button type="button" data-action="drop" aria-label="하드 드롭">⤓</button>
+    <button type="button" data-action="pause" aria-label="일시정지">❚❚</button>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
