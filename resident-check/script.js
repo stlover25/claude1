@@ -1,9 +1,8 @@
 (() => {
   'use strict';
 
-  // 이용을 허용할 단지명 목록 (공백은 무시하고 비교)
-  const ALLOWED_COMPLEXES = ['독립문극동아파트'];
-  const FLAG_KEY = 'resident-verified';
+  // 서버가 발급한 세션 토큰만 보관 (동/호·단지명은 저장하지 않음)
+  const TOKEN_KEY = 'booking-token';
 
   const form = document.getElementById('form');
   const complexEl = document.getElementById('complex');
@@ -11,57 +10,71 @@
   const hoEl = document.getElementById('ho');
   const resultEl = document.getElementById('result');
   const nextWrap = document.getElementById('next-wrap');
-
-  const normalize = (s) => s.replace(/\s+/g, '');
-  const isDigits = (s) => /^\d{1,4}$/.test(s);
+  const submitBtn = form.querySelector('button[type=submit]');
 
   function show(message, ok) {
     resultEl.textContent = message;
     resultEl.className = ok ? 'ok' : 'fail';
   }
 
-  // 확인 결과만 저장 (동/호, 단지명은 저장하지 않음). 저장 불가 환경은 무시.
-  function setVerified(value) {
+  function saveToken(token) {
     try {
-      sessionStorage.setItem(FLAG_KEY, value ? '1' : '0');
+      sessionStorage.setItem(TOKEN_KEY, token);
     } catch (e) {
       /* 저장 불가 환경은 무시 */
     }
   }
 
-  form.addEventListener('submit', (e) => {
+  function clearToken() {
+    try {
+      sessionStorage.removeItem(TOKEN_KEY);
+    } catch (e) {
+      /* 저장 불가 환경은 무시 */
+    }
+  }
+
+  form.addEventListener('submit', async (e) => {
     e.preventDefault();
 
-    const complex = normalize(complexEl.value.trim());
+    const complex = complexEl.value.trim();
     const dong = dongEl.value.trim();
     const ho = hoEl.value.trim();
 
-    // 확인이 끝나면 동/호는 바로 지운다
+    // 입력값을 전송한 뒤 동/호 칸은 바로 비운다
     dongEl.value = '';
     hoEl.value = '';
-
     nextWrap.hidden = true;
 
     if (!complex || !dong || !ho) {
-      setVerified(false);
+      clearToken();
       show('단지명, 동, 호를 모두 입력해 주세요.', false);
       return;
     }
 
-    if (!isDigits(dong) || !isDigits(ho)) {
-      setVerified(false);
-      show('동과 호는 숫자로 입력해 주세요.', false);
-      return;
-    }
+    submitBtn.disabled = true;
+    show('확인 중...', false);
 
-    if (!ALLOWED_COMPLEXES.includes(complex)) {
-      setVerified(false);
-      show('이 단지의 입주민만 이용할 수 있습니다.', false);
-      return;
-    }
+    try {
+      const res = await fetch('/api/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ complex, dong, ho }),
+      });
+      const data = await res.json().catch(() => ({}));
 
-    setVerified(true);
-    show('확인되었습니다. 이용할 수 있습니다.', true);
-    nextWrap.hidden = false;
+      if (res.ok) {
+        saveToken(data.token);
+        show('확인되었습니다. 이용할 수 있습니다.', true);
+        nextWrap.hidden = false;
+      } else {
+        clearToken();
+        show(data.error || '확인에 실패했습니다.', false);
+      }
+    } catch (err) {
+      clearToken();
+      show('서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.', false);
+    } finally {
+      submitBtn.disabled = false;
+    }
   });
 })();

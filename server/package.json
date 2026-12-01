@@ -1,0 +1,13 @@
+{
+  "name": "tennis-booking-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "테니스장 예약 서버 (입주민 확인 + 예약 공유)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}

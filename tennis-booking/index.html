@@ -71,6 +71,11 @@
       cursor: pointer;
     }
 
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+
     .primary {
       width: 100%;
       margin-top: 4px;
@@ -154,7 +159,7 @@
         <h1>테니스장 예약</h1>
         <button id="logout" class="ghost" type="button">확인 해제</button>
       </div>
-      <p class="desc">코트, 날짜, 시간을 선택해 예약하세요. 예약 정보에는 개인정보가 포함되지 않습니다.</p>
+      <p class="desc">코트, 날짜, 시간을 선택해 예약하세요. 예약 목록은 모든 입주민과 공유되며, 개인정보는 포함되지 않습니다.</p>
 
       <form id="booking-form" novalidate>
         <label>
@@ -185,158 +190,6 @@
     </section>
   </main>
 
-  <script>
-    (() => {
-      'use strict';
-
-      const FLAG_KEY = 'resident-verified';   // resident-check 페이지가 저장하는 값
-      const BOOKINGS_KEY = 'tennis-bookings';
-      const FIRST_HOUR = 6;
-      const LAST_HOUR = 22;                   // 마지막 시작 시각 (21:00-22:00)
-
-      const $ = (id) => document.getElementById(id);
-      const gate = $('gate');
-      const app = $('app');
-      const form = $('booking-form');
-      const courtEl = $('court');
-      const dateEl = $('date');
-      const timeEl = $('time');
-      const msgEl = $('msg');
-      const listEl = $('list');
-      const emptyEl = $('empty');
-
-      function isVerified() {
-        try {
-          return sessionStorage.getItem(FLAG_KEY) === '1';
-        } catch (e) {
-          return false;
-        }
-      }
-
-      function setVerified(value) {
-        try {
-          sessionStorage.setItem(FLAG_KEY, value ? '1' : '0');
-        } catch (e) {
-          /* 저장 불가 환경은 무시 */
-        }
-      }
-
-      function loadBookings() {
-        try {
-          return JSON.parse(localStorage.getItem(BOOKINGS_KEY)) || [];
-        } catch (e) {
-          return [];
-        }
-      }
-
-      function saveBookings(list) {
-        try {
-          localStorage.setItem(BOOKINGS_KEY, JSON.stringify(list));
-        } catch (e) {
-          /* 저장 불가 환경은 무시 */
-        }
-      }
-
-      function show(message, ok) {
-        msgEl.textContent = message;
-        msgEl.className = ok ? 'msg ok' : 'msg fail';
-      }
-
-      // 시간대 목록 (1시간 단위)
-      function fillTimes() {
-        for (let h = FIRST_HOUR; h <= LAST_HOUR; h++) {
-          const label = `${String(h).padStart(2, '0')}:00`;
-          const opt = document.createElement('option');
-          opt.value = label;
-          opt.textContent = `${label} - ${String(h + 1).padStart(2, '0')}:00`;
-          timeEl.appendChild(opt);
-        }
-      }
-
-      function renderList() {
-        const list = loadBookings();
-        listEl.innerHTML = '';
-        emptyEl.hidden = list.length > 0;
-
-        list.forEach((b, index) => {
-          const li = document.createElement('li');
-          const text = document.createElement('span');
-          text.textContent = `${b.court}번 코트 · ${b.date} ${b.time}`;
-
-          const cancel = document.createElement('button');
-          cancel.type = 'button';
-          cancel.className = 'ghost';
-          cancel.textContent = '취소';
-          cancel.addEventListener('click', () => {
-            const next = loadBookings();
-            next.splice(index, 1);
-            saveBookings(next);
-            renderList();
-            show('예약을 취소했습니다.', true);
-          });
-
-          li.append(text, cancel);
-          listEl.appendChild(li);
-        });
-      }
-
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-
-        const court = courtEl.value;
-        const date = dateEl.value;
-        const time = timeEl.value;
-
-        if (!date) {
-          show('날짜를 선택해 주세요.', false);
-          return;
-        }
-
-        const list = loadBookings();
-        const duplicated = list.some((b) => b.court === court && b.date === date && b.time === time);
-        if (duplicated) {
-          show('이미 예약된 시간입니다.', false);
-          return;
-        }
-
-        list.push({ court, date, time });
-        list.sort((a, b) => (a.date + a.time + a.court).localeCompare(b.date + b.time + b.court));
-        saveBookings(list);
-        renderList();
-        show('예약이 완료되었습니다.', true);
-      });
-
-      $('logout').addEventListener('click', () => {
-        setVerified(false);
-        showGate();
-      });
-
-      function showGate() {
-        app.hidden = true;
-        gate.hidden = false;
-      }
-
-      function showApp() {
-        gate.hidden = true;
-        app.hidden = false;
-        renderList();
-      }
-
-      // 날짜 기본값: 오늘
-      const today = new Date();
-      const pad = (n) => String(n).padStart(2, '0');
-      dateEl.min = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-      dateEl.value = dateEl.min;
-
-      fillTimes();
-
-      // 확인 통과 여부에 따라 화면 전환
-      if (isVerified()) {
-        showApp();
-      } else {
-        showGate();
-      }
-    })();
-  </script>
+  <script src="script.js"></script>
 </body>
 </html>
