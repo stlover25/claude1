@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>입주민 확인</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      font-family: system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+      color: #1e293b;
+      background: radial-gradient(circle at top, #ffffff 0%, #e2e8f0 70%);
+    }
+
+    .card {
+      width: 100%;
+      max-width: 380px;
+      padding: 24px;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.4rem;
+      color: #0891b2;
+    }
+
+    .desc {
+      margin: 0 0 20px;
+      font-size: 0.9rem;
+      color: #475569;
+      line-height: 1.5;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    input {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 10px 12px;
+      font: inherit;
+      font-weight: 400;
+      border: 1px solid #94a3b8;
+      border-radius: 8px;
+    }
+
+    input:focus {
+      outline: 2px solid #22d3ee;
+      border-color: #0891b2;
+    }
+
+    button {
+      width: 100%;
+      margin-top: 4px;
+      padding: 12px;
+      font: inherit;
+      font-weight: 700;
+      color: #ffffff;
+      background: #0891b2;
+      border: 0;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    #result {
+      min-height: 1.5em;
+      margin: 16px 0 0;
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-align: center;
+    }
+
+    #result.ok { color: #15803d; }
+    #result.fail { color: #b91c1c; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>입주민 확인</h1>
+    <p class="desc">단지명, 동, 호를 입력하세요. 입력한 동과 호는 확인 후 바로 지워지며, 어디에도 저장되지 않습니다.</p>
+
+    <form id="form" novalidate>
+      <label>
+        단지명
+        <input id="complex" name="complex" autocomplete="off" placeholder="예: ○○아파트">
+      </label>
+      <label>
+        동
+        <input id="dong" name="dong" inputmode="numeric" autocomplete="off" placeholder="예: 101">
+      </label>
+      <label>
+        호
+        <input id="ho" name="ho" inputmode="numeric" autocomplete="off" placeholder="예: 1001">
+      </label>
+      <button type="submit">확인</button>
+    </form>
+
+    <p id="result" role="status" aria-live="polite"></p>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
