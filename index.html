@@ -3,63 +3,60 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>테트리스</title>
+  <title>테트리스 2P</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <h1 class="title">TETRIS <span>2P</span></h1>
+
   <main class="game">
-    <div class="board-wrap">
-      <canvas id="board" aria-label="테트리스 게임 보드"></canvas>
-      <div id="overlay" class="overlay">
-        <h1 id="overlay-title">TETRIS</h1>
-        <p id="overlay-text"></p>
-        <button id="start-btn" type="button">시작</button>
+    <section class="player" data-player="p1">
+      <h2 class="player-title">1P <span>WASD</span></h2>
+      <div class="board-wrap" id="p1-wrap">
+        <canvas id="p1-board" aria-label="1P 보드"></canvas>
       </div>
+      <div class="stats">
+        <div class="stat next">
+          <span>NEXT</span>
+          <canvas id="p1-next" aria-label="1P 다음 블록"></canvas>
+        </div>
+        <div class="stat"><span>SCORE</span><strong id="p1-score">0</strong></div>
+        <div class="stat"><span>LEVEL</span><strong id="p1-level">1</strong></div>
+        <div class="stat"><span>LINES</span><strong id="p1-lines">0</strong></div>
+        <div class="stat"><span>받는 방해 줄</span><strong id="p1-garbage">0</strong></div>
+      </div>
+    </section>
+
+    <section class="player" data-player="p2">
+      <h2 class="player-title">2P <span>방향키</span></h2>
+      <div class="board-wrap" id="p2-wrap">
+        <canvas id="p2-board" aria-label="2P 보드"></canvas>
+      </div>
+      <div class="stats">
+        <div class="stat next">
+          <span>NEXT</span>
+          <canvas id="p2-next" aria-label="2P 다음 블록"></canvas>
+        </div>
+        <div class="stat"><span>SCORE</span><strong id="p2-score">0</strong></div>
+        <div class="stat"><span>LEVEL</span><strong id="p2-level">1</strong></div>
+        <div class="stat"><span>LINES</span><strong id="p2-lines">0</strong></div>
+        <div class="stat"><span>받는 방해 줄</span><strong id="p2-garbage">0</strong></div>
+      </div>
+    </section>
+
+    <div id="overlay" class="overlay">
+      <h2 id="overlay-title">TETRIS 2P</h2>
+      <p id="overlay-text"></p>
+      <button id="start-btn" type="button">시작</button>
     </div>
-
-    <aside class="panel">
-      <h1 class="logo">TETRIS</h1>
-
-      <div class="stat next">
-        <span>NEXT</span>
-        <canvas id="next" aria-label="다음 블록"></canvas>
-      </div>
-      <div class="stat">
-        <span>SCORE</span>
-        <strong id="score">0</strong>
-      </div>
-      <div class="stat">
-        <span>BEST</span>
-        <strong id="best">0</strong>
-      </div>
-      <div class="stat">
-        <span>LEVEL</span>
-        <strong id="level">1</strong>
-      </div>
-      <div class="stat">
-        <span>LINES</span>
-        <strong id="lines">0</strong>
-      </div>
-
-      <section class="help">
-        <p><kbd>←</kbd> <kbd>→</kbd> 이동</p>
-        <p><kbd>↓</kbd> 소프트 드롭</p>
-        <p><kbd>↑</kbd> / <kbd>X</kbd> 시계 회전</p>
-        <p><kbd>Z</kbd> 반시계 회전</p>
-        <p><kbd>Space</kbd> 하드 드롭</p>
-        <p><kbd>P</kbd> 일시정지 · <kbd>Enter</kbd> 시작</p>
-      </section>
-    </aside>
   </main>
 
-  <div class="touch">
-    <button type="button" data-action="left" aria-label="왼쪽">◀</button>
-    <button type="button" data-action="rotate" aria-label="회전">⟳</button>
-    <button type="button" data-action="right" aria-label="오른쪽">▶</button>
-    <button type="button" data-action="down" aria-label="아래">▼</button>
-    <button type="button" data-action="drop" aria-label="하드 드롭">⤓</button>
-    <button type="button" data-action="pause" aria-label="일시정지">❚❚</button>
-  </div>
+  <section class="help">
+    <p><b>1P</b> A/D 이동 · W 시계 회전 · Q 반시계 회전 · S 소프트 드롭 · F 하드 드롭</p>
+    <p><b>2P</b> ←/→ 이동 · ↑ 시계 회전 · Right Shift 반시계 회전 · ↓ 소프트 드롭 · Enter 하드 드롭</p>
+    <p><kbd>Space</kbd> 시작 / 다시 시작 · <kbd>P</kbd> 또는 <kbd>Esc</kbd> 일시정지</p>
+    <p>한 번에 지운 줄 수만큼 상대에게 방해 줄을 보냅니다 (2줄 → 1, 3줄 → 2, 4줄 → 4). 먼저 블록이 천장에 닿는 쪽이 집니다.</p>
+  </section>
 
   <script src="script.js"></script>
 </body>

@@ -8,7 +8,8 @@
   const NEXT_BLOCK = 24;   // 다음 블록 미리보기 한 칸 크기
   const NEXT_SIZE = 5;     // 미리보기 캔버스 칸 수
   const LINE_SCORES = [0, 100, 300, 500, 800];
-  const BEST_KEY = 'tetris-best';
+  const ATTACK_LINES = [0, 0, 1, 2, 4]; // 지운 줄 수 → 상대에게 보내는 방해 줄
+  const GARBAGE = 'G';
 
   const COLORS = {
     I: '#22d3ee',
@@ -18,6 +19,7 @@
     Z: '#ef4444',
     J: '#3b82f6',
     L: '#f97316',
+    G: '#64748b', // 방해 줄
   };
 
   const SHAPES = {
@@ -31,57 +33,22 @@
   };
   const KEYS = Object.keys(SHAPES);
 
+  // 키 배치 (e.code 기준이라 키보드 배열과 무관)
+  const CONTROLS = {
+    p1: { left: 'KeyA', right: 'KeyD', rotate: 'KeyW', rotateCCW: 'KeyQ', down: 'KeyS', drop: 'KeyF' },
+    p2: { left: 'ArrowLeft', right: 'ArrowRight', rotate: 'ArrowUp', rotateCCW: 'ShiftRight', down: 'ArrowDown', drop: 'Enter' },
+  };
+  const REPEATABLE = new Set(['left', 'right', 'down']);
+  const LABEL = { p1: '1P', p2: '2P' };
+
   // ---------- DOM ----------
   const $ = (id) => document.getElementById(id);
-  const boardCanvas = $('board');
-  const ctx = boardCanvas.getContext('2d');
-  const nextCanvas = $('next');
-  const nctx = nextCanvas.getContext('2d');
-  const scoreEl = $('score');
-  const bestEl = $('best');
-  const levelEl = $('level');
-  const linesEl = $('lines');
   const overlay = $('overlay');
   const overlayTitle = $('overlay-title');
   const overlayText = $('overlay-text');
   const startBtn = $('start-btn');
 
-  boardCanvas.width = COLS * BLOCK;
-  boardCanvas.height = ROWS * BLOCK;
-  nextCanvas.width = NEXT_SIZE * NEXT_BLOCK;
-  nextCanvas.height = NEXT_SIZE * NEXT_BLOCK;
-
-  // ---------- 상태 ----------
-  let board = createBoard();
-  let current = null;      // 조작 중인 블록 { key, matrix, x, y }
-  let nextKey = null;
-  let bag = [];            // 7-bag 방식 랜덤 블록 주머니
-  let score = 0;
-  let lines = 0;
-  let level = 1;
-  let best = loadBest();
-  let state = 'ready';     // 'ready' | 'playing' | 'paused' | 'over'
-  let dropCounter = 0;
-  let lastTime = 0;
-
-  // ---------- 저장소 (실패해도 게임은 동작) ----------
-  function loadBest() {
-    try {
-      return Number(localStorage.getItem(BEST_KEY)) || 0;
-    } catch (e) {
-      return 0;
-    }
-  }
-
-  function saveBest(value) {
-    try {
-      localStorage.setItem(BEST_KEY, String(value));
-    } catch (e) {
-      /* 저장 불가 환경은 무시 */
-    }
-  }
-
-  // ---------- 유틸 ----------
+  // ---------- 공통 유틸 ----------
   function createBoard() {
     return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
   }
@@ -94,19 +61,9 @@
     return arr;
   }
 
-  function takeKey() {
-    if (bag.length === 0) bag = shuffle([...KEYS]);
-    return bag.pop();
-  }
-
   function makePiece(key) {
     const matrix = SHAPES[key].map((row) => row.slice());
-    return {
-      key,
-      matrix,
-      x: Math.floor((COLS - matrix[0].length) / 2),
-      y: 0,
-    };
+    return { key, matrix, x: Math.floor((COLS - matrix[0].length) / 2), y: 0 };
   }
 
   function rotateCW(m) {
@@ -121,174 +78,389 @@
     }
   }
 
-  // 블록이 (x, y) 위치에 놓일 수 없는지 검사
-  function collides(matrix, x, y) {
-    for (let r = 0; r < matrix.length; r++) {
-      for (let c = 0; c < matrix[r].length; c++) {
-        if (!matrix[r][c]) continue;
-        const nx = x + c;
-        const ny = y + r;
-        if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
-        if (ny >= 0 && board[ny][nx]) return true;
+  function drawCell(c, x, y, size, color, alpha = 1) {
+    const inset = 1;
+    const px = x * size + inset;
+    const py = y * size + inset;
+    const s = size - inset * 2;
+
+    c.globalAlpha = alpha;
+    c.fillStyle = color;
+    c.fillRect(px, py, s, s);
+    c.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    c.fillRect(px, py, s, 4);
+    c.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    c.fillRect(px, py + s - 4, s, 4);
+    c.globalAlpha = 1;
+  }
+
+  // ---------- 플레이어 (보드 하나 + 블록 조작) ----------
+  class Player {
+    constructor(id, els, game) {
+      this.id = id;
+      this.els = els;
+      this.game = game;
+      this.opponent = null;
+      this.ctx = els.board.getContext('2d');
+      this.nctx = els.next.getContext('2d');
+      this.clearState();
+    }
+
+    clearState() {
+      this.board = createBoard();
+      this.current = null;
+      this.nextKey = null;
+      this.bag = [];
+      this.score = 0;
+      this.lines = 0;
+      this.level = 1;
+      this.pending = 0;      // 아직 적용되지 않은 받을 방해 줄 수
+      this.dropCounter = 0;
+      this.alive = true;
+    }
+
+    start() {
+      this.clearState();
+      this.nextKey = this.takeKey();
+      this.spawn();
+      this.updateHud();
+    }
+
+    takeKey() {
+      if (this.bag.length === 0) this.bag = shuffle([...KEYS]);
+      return this.bag.pop();
+    }
+
+    spawn() {
+      this.current = makePiece(this.nextKey);
+      this.nextKey = this.takeKey();
+      if (this.collides(this.current.matrix, this.current.x, this.current.y)) {
+        this.topOut();
       }
     }
-    return false;
-  }
 
-  function ghostY() {
-    let y = current.y;
-    while (!collides(current.matrix, current.x, y + 1)) y++;
-    return y;
-  }
-
-  // ---------- 블록 조작 ----------
-  function spawn() {
-    current = makePiece(nextKey);
-    nextKey = takeKey();
-    if (collides(current.matrix, current.x, current.y)) {
-      gameOver();
+    topOut() {
+      if (!this.alive) return;
+      this.alive = false;
+      this.current = null;
+      this.game.onTopOut(this);
     }
-  }
 
-  function move(dx) {
-    if (!collides(current.matrix, current.x + dx, current.y)) {
-      current.x += dx;
+    collides(matrix, x, y) {
+      for (let r = 0; r < matrix.length; r++) {
+        for (let c = 0; c < matrix[r].length; c++) {
+          if (!matrix[r][c]) continue;
+          const nx = x + c;
+          const ny = y + r;
+          if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+          if (ny >= 0 && this.board[ny][nx]) return true;
+        }
+      }
+      return false;
     }
-  }
 
-  // times=1: 시계 방향, times=3: 반시계 방향
-  // 벽 및 블록에 막히면 좌우로 밀어내며(wall kick) 회전을 시도
-  function rotate(times = 1) {
-    if (current.key === 'O') return;
-    let m = current.matrix;
-    for (let i = 0; i < times; i++) m = rotateCW(m);
-    for (const kick of [0, -1, 1, -2, 2]) {
-      if (!collides(m, current.x + kick, current.y)) {
-        current.matrix = m;
-        current.x += kick;
-        return;
+    canMoveDown() {
+      return !this.collides(this.current.matrix, this.current.x, this.current.y + 1);
+    }
+
+    ghostY() {
+      let y = this.current.y;
+      while (!this.collides(this.current.matrix, this.current.x, y + 1)) y++;
+      return y;
+    }
+
+    dropInterval() {
+      return Math.max(60, 1000 * Math.pow(0.85, this.level - 1));
+    }
+
+    // ---------- 조작 ----------
+    act(action) {
+      switch (action) {
+        case 'left': this.move(-1); break;
+        case 'right': this.move(1); break;
+        case 'down': this.softDrop(); break;
+        case 'rotate': this.rotate(1); break;
+        case 'rotateCCW': this.rotate(3); break;
+        case 'drop': this.hardDrop(); break;
       }
     }
-  }
 
-  function addScore(points) {
-    score += points;
-    updateHud();
-  }
-
-  function softDrop() {
-    if (!collides(current.matrix, current.x, current.y + 1)) {
-      current.y++;
-      addScore(1);
-      dropCounter = 0;
-    } else {
-      lockPiece();
-    }
-  }
-
-  function hardDrop() {
-    const target = ghostY();
-    addScore((target - current.y) * 2);
-    current.y = target;
-    lockPiece();
-  }
-
-  function gravityStep() {
-    if (!collides(current.matrix, current.x, current.y + 1)) {
-      current.y++;
-    } else {
-      lockPiece();
-    }
-  }
-
-  // 블록을 보드에 고정하고 줄 제거, 점수 계산, 다음 블록 생성
-  function lockPiece() {
-    forEachCell(current.matrix, current.x, current.y, (x, y) => {
-      if (y >= 0) board[y][x] = current.key;
-    });
-
-    const cleared = clearLines();
-    if (cleared > 0) {
-      lines += cleared;
-      addScore(LINE_SCORES[cleared] * level);
-      level = Math.floor(lines / 10) + 1;
-    }
-
-    dropCounter = 0;
-    spawn();
-    updateHud();
-  }
-
-  function clearLines() {
-    let cleared = 0;
-    for (let r = ROWS - 1; r >= 0; r--) {
-      if (board[r].every(Boolean)) {
-        board.splice(r, 1);
-        board.unshift(Array(COLS).fill(null));
-        cleared++;
-        r++; // 같은 인덱스를 다시 검사 (위에서 내려온 줄)
+    move(dx) {
+      if (!this.collides(this.current.matrix, this.current.x + dx, this.current.y)) {
+        this.current.x += dx;
       }
     }
-    return cleared;
-  }
 
-  // 레벨이 오를수록 낙하 간격이 짧아짐 (ms)
-  function dropInterval() {
-    return Math.max(60, 1000 * Math.pow(0.85, level - 1));
-  }
-
-  // ---------- 게임 흐름 ----------
-  function newGame() {
-    board = createBoard();
-    score = 0;
-    lines = 0;
-    level = 1;
-    bag = [];
-    dropCounter = 0;
-    nextKey = takeKey();
-    state = 'playing';
-    hideOverlay();
-    spawn(); // 여기서 게임 오버가 날 수도 있으므로 state를 먼저 설정
-    updateHud();
-  }
-
-  function gameOver() {
-    state = 'over';
-    if (score > best) {
-      best = score;
-      saveBest(best);
+    // times=1: 시계, times=3: 반시계. 막히면 좌우로 밀어내며 회전
+    rotate(times) {
+      if (this.current.key === 'O') return;
+      let m = this.current.matrix;
+      for (let i = 0; i < times; i++) m = rotateCW(m);
+      for (const kick of [0, -1, 1, -2, 2]) {
+        if (!this.collides(m, this.current.x + kick, this.current.y)) {
+          this.current.matrix = m;
+          this.current.x += kick;
+          return;
+        }
+      }
     }
-    showOverlay('GAME OVER', `점수 ${score} · 라인 ${lines} · 레벨 ${level}`, '다시 시작');
-    updateHud();
+
+    addScore(points) {
+      this.score += points;
+      this.updateHud();
+    }
+
+    softDrop() {
+      if (this.canMoveDown()) {
+        this.current.y++;
+        this.dropCounter = 0;
+        this.addScore(1);
+      } else {
+        this.lock();
+      }
+    }
+
+    hardDrop() {
+      const target = this.ghostY();
+      this.addScore((target - this.current.y) * 2);
+      this.current.y = target;
+      this.lock();
+    }
+
+    gravity() {
+      if (this.canMoveDown()) {
+        this.current.y++;
+      } else {
+        this.lock();
+      }
+    }
+
+    // ---------- 고정 / 줄 제거 / 방해 줄 ----------
+    lock() {
+      forEachCell(this.current.matrix, this.current.x, this.current.y, (x, y) => {
+        if (y >= 0) this.board[y][x] = this.current.key;
+      });
+
+      const cleared = this.clearLines();
+      if (cleared > 0) {
+        this.lines += cleared;
+        this.addScore(LINE_SCORES[cleared] * this.level);
+        this.level = Math.floor(this.lines / 10) + 1;
+
+        // 내가 받을 방해 줄을 먼저 상쇄하고, 남은 만큼 상대에게 보냄
+        const attack = ATTACK_LINES[cleared];
+        const cancel = Math.min(this.pending, attack);
+        this.pending -= cancel;
+        if (attack - cancel > 0) {
+          this.game.sendGarbage(this.opponent, attack - cancel);
+        }
+      }
+
+      // 상쇄하고 남은 방해 줄 적용
+      if (this.pending > 0) {
+        const n = this.pending;
+        this.pending = 0;
+        if (!this.addGarbage(n)) {
+          this.current = null;
+          this.topOut();
+          return;
+        }
+      }
+
+      this.dropCounter = 0;
+      this.spawn();
+      this.updateHud();
+    }
+
+    clearLines() {
+      let cleared = 0;
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (this.board[r].every(Boolean)) {
+          this.board.splice(r, 1);
+          this.board.unshift(Array(COLS).fill(null));
+          cleared++;
+          r++;
+        }
+      }
+      return cleared;
+    }
+
+    // 아래에서 방해 줄을 올림. 천장 줄에 블록이 있으면 false (탑아웃)
+    addGarbage(n) {
+      for (let i = 0; i < n; i++) {
+        if (this.board[0].some(Boolean)) return false;
+        this.board.shift();
+        const row = Array(COLS).fill(GARBAGE);
+        row[Math.floor(Math.random() * COLS)] = null;
+        this.board.push(row);
+      }
+      return true;
+    }
+
+    // ---------- 표시 ----------
+    updateHud() {
+      const p = this.id;
+      $(`${p}-score`).textContent = this.score;
+      $(`${p}-level`).textContent = this.level;
+      $(`${p}-lines`).textContent = this.lines;
+      $(`${p}-garbage`).textContent = this.pending;
+    }
+
+    drawBoard() {
+      const c = this.ctx;
+      c.fillStyle = '#0b1020';
+      c.fillRect(0, 0, this.els.board.width, this.els.board.height);
+
+      c.strokeStyle = 'rgba(255, 255, 255, 0.04)';
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let x = 1; x < COLS; x++) {
+        c.moveTo(x * BLOCK + 0.5, 0);
+        c.lineTo(x * BLOCK + 0.5, ROWS * BLOCK);
+      }
+      for (let y = 1; y < ROWS; y++) {
+        c.moveTo(0, y * BLOCK + 0.5);
+        c.lineTo(COLS * BLOCK, y * BLOCK + 0.5);
+      }
+      c.stroke();
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let col = 0; col < COLS; col++) {
+          const key = this.board[r][col];
+          if (key) drawCell(c, col, r, BLOCK, COLORS[key]);
+        }
+      }
+    }
+
+    drawCurrent() {
+      if (!this.current || !this.alive) return;
+      const c = this.ctx;
+      const key = this.current.key;
+
+      const gy = this.ghostY();
+      if (gy !== this.current.y) {
+        forEachCell(this.current.matrix, this.current.x, gy, (x, y) => {
+          if (y >= 0) drawCell(c, x, y, BLOCK, COLORS[key], 0.25);
+        });
+      }
+      forEachCell(this.current.matrix, this.current.x, this.current.y, (x, y) => {
+        if (y >= 0) drawCell(c, x, y, BLOCK, COLORS[key]);
+      });
+    }
+
+    drawNext() {
+      const c = this.nctx;
+      const size = NEXT_SIZE * NEXT_BLOCK;
+      c.fillStyle = '#0b1020';
+      c.fillRect(0, 0, size, size);
+      if (!this.nextKey) return;
+
+      const m = SHAPES[this.nextKey];
+      let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
+      m.forEach((row, r) => row.forEach((v, col) => {
+        if (!v) return;
+        minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+        minC = Math.min(minC, col); maxC = Math.max(maxC, col);
+      }));
+      const w = maxC - minC + 1;
+      const h = maxR - minR + 1;
+      const ox = Math.floor((NEXT_SIZE - w) / 2) - minC;
+      const oy = Math.floor((NEXT_SIZE - h) / 2) - minR;
+
+      forEachCell(m, ox, oy, (x, y) => {
+        drawCell(c, x, y, NEXT_BLOCK, COLORS[this.nextKey]);
+      });
+    }
+
+    draw() {
+      this.drawBoard();
+      this.drawCurrent();
+      this.drawNext();
+      this.els.wrap.classList.toggle('dead', !this.alive);
+    }
   }
 
-  function togglePause() {
-    if (state === 'playing') {
-      state = 'paused';
-      showOverlay('일시정지', 'P 키 또는 버튼을 누르면 계속합니다', '계속하기');
-    } else if (state === 'paused') {
-      state = 'playing';
+  // ---------- 게임 (두 플레이어 진행 관리) ----------
+  class Game {
+    constructor() {
+      this.state = 'ready'; // 'ready' | 'playing' | 'paused' | 'over'
+      this.lastTime = 0;
+      this.players = [
+        new Player('p1', {
+          board: $('p1-board'), next: $('p1-next'), wrap: $('p1-wrap'),
+        }, this),
+        new Player('p2', {
+          board: $('p2-board'), next: $('p2-next'), wrap: $('p2-wrap'),
+        }, this),
+      ];
+      this.players[0].opponent = this.players[1];
+      this.players[1].opponent = this.players[0];
+    }
+
+    sendGarbage(target, n) {
+      target.pending += n;
+      target.updateHud();
+    }
+
+    onTopOut(loser) {
+      if (this.state !== 'playing') return;
+      this.state = 'over';
+      const winner = loser.opponent;
+      const [p1, p2] = this.players;
+      showOverlay(
+        `${LABEL[winner.id]} 승리!`,
+        `${LABEL.p1} ${p1.score}점 · ${LABEL.p2} ${p2.score}점`,
+        '다시 시작'
+      );
+    }
+
+    start() {
+      this.state = 'playing';
       hideOverlay();
+      this.players.forEach((p) => p.start());
+    }
+
+    togglePause() {
+      if (this.state === 'playing') {
+        this.state = 'paused';
+        showOverlay('일시정지', 'P 또는 Esc, 혹은 버튼을 누르면 계속합니다', '계속하기');
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        hideOverlay();
+      }
+    }
+
+    handleStart() {
+      startBtn.blur();
+      if (this.state === 'paused') {
+        this.togglePause();
+      } else {
+        this.start();
+      }
+    }
+
+    frame(time) {
+      const delta = Math.min(time - this.lastTime, 100);
+      this.lastTime = time;
+
+      if (this.state === 'playing') {
+        for (const p of this.players) {
+          if (!p.alive) continue;
+          p.dropCounter += delta;
+          if (p.dropCounter > p.dropInterval()) {
+            p.dropCounter = 0;
+            p.gravity();
+          }
+          if (this.state !== 'playing') break;
+        }
+      }
+
+      for (const p of this.players) p.draw();
+      requestAnimationFrame((t) => this.frame(t));
     }
   }
 
-  function handleStart() {
-    startBtn.blur();
-    if (state === 'paused') {
-      togglePause();
-    } else {
-      newGame();
-    }
-  }
-
-  // ---------- HUD / 오버레이 ----------
-  function updateHud() {
-    scoreEl.textContent = score;
-    bestEl.textContent = Math.max(best, score);
-    levelEl.textContent = level;
-    linesEl.textContent = lines;
-  }
-
+  // ---------- 오버레이 ----------
   function showOverlay(title, text, label) {
     overlayTitle.textContent = title;
     overlayText.textContent = text;
@@ -300,203 +472,61 @@
     overlay.classList.add('hidden');
   }
 
-  // ---------- 렌더링 ----------
-  function drawCell(c, x, y, size, color, alpha = 1) {
-    const inset = 1;
-    const px = x * size + inset;
-    const py = y * size + inset;
-    const s = size - inset * 2;
+  // ---------- 시작 ----------
+  const game = new Game();
 
-    c.globalAlpha = alpha;
-    c.fillStyle = color;
-    c.fillRect(px, py, s, s);
-    c.fillStyle = 'rgba(255, 255, 255, 0.3)';   // 위쪽 하이라이트
-    c.fillRect(px, py, s, 4);
-    c.fillStyle = 'rgba(0, 0, 0, 0.25)';        // 아래쪽 그림자
-    c.fillRect(px, py + s - 4, s, 4);
-    c.globalAlpha = 1;
-  }
+  // 캔버스 크기 설정
+  game.players.forEach((p) => {
+    p.els.board.width = COLS * BLOCK;
+    p.els.board.height = ROWS * BLOCK;
+    p.els.next.width = NEXT_SIZE * NEXT_BLOCK;
+    p.els.next.height = NEXT_SIZE * NEXT_BLOCK;
+  });
 
-  function drawGrid() {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = 1; x < COLS; x++) {
-      ctx.moveTo(x * BLOCK + 0.5, 0);
-      ctx.lineTo(x * BLOCK + 0.5, ROWS * BLOCK);
-    }
-    for (let y = 1; y < ROWS; y++) {
-      ctx.moveTo(0, y * BLOCK + 0.5);
-      ctx.lineTo(COLS * BLOCK, y * BLOCK + 0.5);
-    }
-    ctx.stroke();
-  }
-
-  function drawBoard() {
-    ctx.fillStyle = '#0b1020';
-    ctx.fillRect(0, 0, boardCanvas.width, boardCanvas.height);
-    drawGrid();
-
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const key = board[r][c];
-        if (key) drawCell(ctx, c, r, BLOCK, COLORS[key]);
-      }
+  // 키 → (플레이어, 동작) 매핑
+  const bindings = new Map();
+  for (const p of game.players) {
+    for (const [action, code] of Object.entries(CONTROLS[p.id])) {
+      bindings.set(code, { player: p, action });
     }
   }
-
-  function drawCurrent() {
-    if (!current) return;
-
-    // 고스트 블록 (착지 예상 위치)
-    const gy = ghostY();
-    if (gy !== current.y) {
-      forEachCell(current.matrix, current.x, gy, (x, y) => {
-        if (y >= 0) drawCell(ctx, x, y, BLOCK, COLORS[current.key], 0.25);
-      });
-    }
-
-    forEachCell(current.matrix, current.x, current.y, (x, y) => {
-      if (y >= 0) drawCell(ctx, x, y, BLOCK, COLORS[current.key]);
-    });
-  }
-
-  // 블록의 실제 차지 영역을 구해 미리보기 캔버스 가운데 정렬
-  function drawNext() {
-    nctx.fillStyle = '#0b1020';
-    nctx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
-    if (!nextKey) return;
-
-    const m = SHAPES[nextKey];
-    let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
-    m.forEach((row, r) => row.forEach((v, c) => {
-      if (!v) return;
-      minR = Math.min(minR, r); maxR = Math.max(maxR, r);
-      minC = Math.min(minC, c); maxC = Math.max(maxC, c);
-    }));
-    const w = maxC - minC + 1;
-    const h = maxR - minR + 1;
-    const ox = Math.floor((NEXT_SIZE - w) / 2) - minC;
-    const oy = Math.floor((NEXT_SIZE - h) / 2) - minR;
-
-    forEachCell(m, ox, oy, (x, y) => {
-      drawCell(nctx, x, y, NEXT_BLOCK, COLORS[nextKey]);
-    });
-  }
-
-  function draw() {
-    drawBoard();
-    drawCurrent();
-    drawNext();
-  }
-
-  // ---------- 메인 루프 ----------
-  function frame(time) {
-    const delta = Math.min(time - lastTime, 100); // 탭 전환 직후 큰 점프 방지
-    lastTime = time;
-
-    if (state === 'playing') {
-      dropCounter += delta;
-      if (dropCounter > dropInterval()) {
-        dropCounter = 0;
-        gravityStep();
-      }
-    }
-
-    draw();
-    requestAnimationFrame(frame);
-  }
-
-  // ---------- 입력 ----------
-  const KEY_ACTIONS = {
-    ArrowLeft: () => move(-1),
-    ArrowRight: () => move(1),
-    ArrowDown: () => softDrop(),
-    ArrowUp: () => rotate(1),
-    x: () => rotate(1),
-    X: () => rotate(1),
-    z: () => rotate(3),
-    Z: () => rotate(3),
-    ' ': () => hardDrop(),
-  };
-  const REPEATABLE_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowDown']);
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      if (state !== 'playing') {
+    if (e.code === 'KeyP' || e.code === 'Escape') {
+      e.preventDefault();
+      if (!e.repeat) game.togglePause();
+      return;
+    }
+
+    if (game.state !== 'playing') {
+      // 게임 종료 후에는 Space로만 다시 시작 (2P의 Enter 오입력 방지)
+      const allowed = game.state === 'over' ? e.code === 'Space' : (e.code === 'Space' || e.code === 'Enter');
+      if (allowed && !e.repeat) {
         e.preventDefault();
-        handleStart();
+        game.handleStart();
       }
       return;
     }
 
-    if (e.key === 'p' || e.key === 'P') {
-      togglePause();
-      return;
-    }
-
-    if (state !== 'playing') return;
-
-    const action = KEY_ACTIONS[e.key];
-    if (!action) return;
-    if (e.repeat && !REPEATABLE_KEYS.has(e.key)) return;
+    const b = bindings.get(e.code);
+    if (!b || !b.player.alive) return;
+    if (e.repeat && !REPEATABLE.has(b.action)) return;
 
     e.preventDefault();
-    action();
+    b.player.act(b.action);
   });
 
-  startBtn.addEventListener('click', handleStart);
-
-  // 모바일 터치 버튼 (누르고 있으면 연속 입력)
-  const TOUCH_ACTIONS = {
-    left: () => move(-1),
-    right: () => move(1),
-    down: () => softDrop(),
-    rotate: () => rotate(1),
-    drop: () => hardDrop(),
-    pause: () => togglePause(),
-  };
-  const HOLD_ACTIONS = new Set(['left', 'right', 'down']);
-
-  document.querySelectorAll('[data-action]').forEach((btn) => {
-    const name = btn.dataset.action;
-    let delayTimer = null;
-    let repeatTimer = null;
-
-    const run = () => {
-      if (state === 'playing' || name === 'pause') TOUCH_ACTIONS[name]();
-    };
-    const stop = () => {
-      clearTimeout(delayTimer);
-      clearInterval(repeatTimer);
-      delayTimer = null;
-      repeatTimer = null;
-    };
-
-    btn.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      run();
-      if (HOLD_ACTIONS.has(name)) {
-        delayTimer = setTimeout(() => {
-          repeatTimer = setInterval(run, 80);
-        }, 200);
-      }
-    });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) =>
-      btn.addEventListener(ev, stop)
-    );
-  });
+  startBtn.addEventListener('click', () => game.handleStart());
 
   // 탭을 벗어나면 자동 일시정지
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state === 'playing') togglePause();
+    if (document.hidden && game.state === 'playing') game.togglePause();
   });
 
-  // ---------- 시작 ----------
-  updateHud();
-  showOverlay('TETRIS', 'Enter 키 또는 버튼을 눌러 시작하세요', '시작');
+  showOverlay('TETRIS 2P', 'Space 또는 Enter로 시작하세요', '시작');
+  game.players.forEach((p) => p.updateHud());
   requestAnimationFrame((t) => {
-    lastTime = t;
-    frame(t);
+    game.lastTime = t;
+    game.frame(t);
   });
 })();
